@@ -37,8 +37,8 @@ INPUT_FOLDER = "input"                    # Folder containing your audio files
 OUTPUT_FOLDER = "output"                  # Folder where processed files will be saved
 
 # LLM Provider Configuration
-# Choose between "openai" or "ollama"
-LLM_PROVIDER = "ollama"                   # Options: "openai", "ollama"
+# Choose between "openai", "ollama", or "lmstudio"
+LLM_PROVIDER = "lmstudio"                   # Options: "openai", "ollama", "lmstudio"
 
 # OpenAI Configuration (only used if LLM_PROVIDER = "openai")
 OPENAI_API_KEY = "YOUR_OPENAI_API_KEY_HERE"    # Your OpenAI API key
@@ -48,22 +48,48 @@ OPENAI_MODEL = "gpt-4o"                        # OpenAI model to use (gpt-4o, gp
 OLLAMA_BASE_URL = "http://localhost:11434"     # Ollama server URL (default: http://localhost:11434)
 OLLAMA_MODEL = "gemma3:4b"                     # Ollama model to use (gemma3:4b, llama3.2, etc.)
 
+# LM Studio Configuration (only used if LLM_PROVIDER = "lmstudio")
+LMSTUDIO_BASE_URL = "http://127.0.0.1:1234/v1" # LM Studio server URL (default: http://localhost:1234/v1)
+LMSTUDIO_MODEL = "google/gemma-4-26b-a4b-qat"    # Model identifier or name in LM Studio
+
 # Processing settings
 BATCH_SIZE = 10                          # Number of files to process before showing progress
 RATE_LIMIT_DELAY = 1.0                   # Delay between API calls in seconds
 OVERWRITE = True                         # Whether to overwrite existing metadata
 
 class MusicMetadataGenerator:
-    def __init__(self):
+    def __init__(self, config=None):
         """
-        Initialize the Music metadata generator for multiple audio formats with hardcoded values.
+        Initialize the Music metadata generator for multiple audio formats.
         """
-        self.input_folder = Path(INPUT_FOLDER)
-        self.output_folder = Path(OUTPUT_FOLDER)
-        self.batch_size = BATCH_SIZE
-        self.rate_limit_delay = RATE_LIMIT_DELAY
-        self.overwrite = OVERWRITE
-        self.llm_provider = LLM_PROVIDER.lower()
+        # Default configuration
+        cfg = {
+            "input_folder": INPUT_FOLDER,
+            "output_folder": OUTPUT_FOLDER,
+            "batch_size": BATCH_SIZE,
+            "rate_limit_delay": RATE_LIMIT_DELAY,
+            "overwrite": OVERWRITE,
+            "llm_provider": LLM_PROVIDER,
+            "openai_api_key": OPENAI_API_KEY,
+            "openai_model": OPENAI_MODEL,
+            "ollama_base_url": OLLAMA_BASE_URL,
+            "ollama_model": OLLAMA_MODEL,
+            "lmstudio_base_url": LMSTUDIO_BASE_URL,
+            "lmstudio_model": LMSTUDIO_MODEL,
+            "gui": False
+        }
+        
+        if config:
+            cfg.update(config)
+            
+        self.cfg = cfg
+        self.input_folder = Path(cfg["input_folder"])
+        self.output_folder = Path(cfg["output_folder"])
+        self.batch_size = int(cfg["batch_size"])
+        self.rate_limit_delay = float(cfg["rate_limit_delay"])
+        self.overwrite = bool(cfg["overwrite"])
+        self.llm_provider = str(cfg["llm_provider"]).lower()
+        self.gui_mode = bool(cfg.get("gui", False))
         
         # Ensure folders exist
         if not self.input_folder.exists():
@@ -89,16 +115,26 @@ class MusicMetadataGenerator:
         """Initialize the appropriate LLM client based on the configured provider."""
         if self.llm_provider == "openai":
             try:
-                self.client = OpenAI(api_key=OPENAI_API_KEY)
-                self.model = OPENAI_MODEL
+                self.client = OpenAI(api_key=self.cfg["openai_api_key"])
+                self.model = self.cfg["openai_model"]
                 logger.info(f"Initialized OpenAI client with model: {self.model}")
             except Exception as e:
                 logger.error(f"Failed to initialize OpenAI client: {e}")
                 raise
+        elif self.llm_provider == "lmstudio":
+            try:
+                self.client = OpenAI(base_url=self.cfg["lmstudio_base_url"], api_key="lm-studio")
+                self.model = self.cfg["lmstudio_model"]
+                # Test LM Studio connection
+                self._test_lmstudio_connection()
+                logger.info(f"Initialized LM Studio client with model: {self.model} at {self.cfg['lmstudio_base_url']}")
+            except Exception as e:
+                logger.error(f"Failed to initialize LM Studio client: {e}")
+                raise
         elif self.llm_provider == "ollama":
             try:
-                self.ollama_url = OLLAMA_BASE_URL.rstrip('/')
-                self.model = OLLAMA_MODEL
+                self.ollama_url = self.cfg["ollama_base_url"].rstrip('/')
+                self.model = self.cfg["ollama_model"]
                 # Test Ollama connection
                 self._test_ollama_connection()
                 logger.info(f"Initialized Ollama client with model: {self.model} at {self.ollama_url}")
@@ -106,8 +142,18 @@ class MusicMetadataGenerator:
                 logger.error(f"Failed to initialize Ollama client: {e}")
                 raise
         else:
-            raise ValueError(f"Unsupported LLM provider: {self.llm_provider}. Use 'openai' or 'ollama'")
+            raise ValueError(f"Unsupported LLM provider: {self.llm_provider}. Use 'openai', 'ollama', or 'lmstudio'")
     
+    def _test_lmstudio_connection(self):
+        """Test connection to LM Studio server."""
+        try:
+            url = self.cfg["lmstudio_base_url"].rstrip('/') + "/models"
+            response = requests.get(url, timeout=5)
+            if response.status_code != 200:
+                raise Exception(f"LM Studio server responded with status {response.status_code}")
+        except requests.exceptions.RequestException as e:
+            raise Exception(f"Cannot connect to LM Studio server at {self.cfg['lmstudio_base_url']}: {e}")
+
     def _test_ollama_connection(self):
         """Test connection to Ollama server."""
         try:
@@ -222,6 +268,8 @@ class MusicMetadataGenerator:
         try:
             if self.llm_provider == "openai":
                 return self._get_metadata_from_openai(prompt, song_name)
+            elif self.llm_provider == "lmstudio":
+                return self._get_metadata_from_lmstudio(prompt, song_name)
             elif self.llm_provider == "ollama":
                 return self._get_metadata_from_ollama(prompt, song_name)
             else:
@@ -234,6 +282,38 @@ class MusicMetadataGenerator:
                 "title": song_name
             }
     
+    def _get_metadata_from_lmstudio(self, prompt, song_name):
+        """Get metadata using LM Studio API."""
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": "You are a music metadata expert with comprehensive knowledge of music across all genres, artists, and time periods. Provide accurate metadata in JSON format ONLY. Do not include any explanations or comments outside the JSON object."},
+                    {"role": "user", "content": prompt}
+                ]
+            )
+            metadata_json = response.choices[0].message.content
+        except Exception as e:
+            logger.error(f"LM Studio API call failed for '{song_name}': {e}")
+            return {"title": song_name, "error": f"LM Studio API call failed: {e}"}
+
+        try:
+            metadata = json.loads(metadata_json)
+            logger.debug(f"Got metadata for '{song_name}': {metadata}")
+            return metadata
+        except json.JSONDecodeError as e:
+            try:
+                json_match = re.search(r'\{.*\}', metadata_json, re.DOTALL)
+                if json_match:
+                    metadata = json.loads(json_match.group())
+                    logger.info(f"Successfully extracted JSON from LM Studio response for '{song_name}' (bypassed markdown code fences)")
+                    return metadata
+            except Exception as extraction_err:
+                pass
+            logger.error(f"Failed to parse JSON from LM Studio response for '{song_name}': {e}")
+            logger.error(f"Raw response: {metadata_json}")
+            return {"title": song_name, "error": "Failed to parse LM Studio response"}
+
     def _get_metadata_from_openai(self, prompt, song_name):
         """Get metadata using OpenAI API."""
         response = self.client.chat.completions.create(
@@ -251,7 +331,15 @@ class MusicMetadataGenerator:
             logger.debug(f"Got metadata for '{song_name}': {metadata}")
             return metadata
         except json.JSONDecodeError as e:
-            logger.error(f"Failed to parse JSON from OpenAI response: {e}")
+            try:
+                json_match = re.search(r'\{.*\}', metadata_json, re.DOTALL)
+                if json_match:
+                    metadata = json.loads(json_match.group())
+                    logger.info(f"Successfully extracted JSON from OpenAI response for '{song_name}' (bypassed markdown code fences)")
+                    return metadata
+            except Exception as extraction_err:
+                pass
+            logger.error(f"Failed to parse JSON from OpenAI response for '{song_name}': {e}")
             logger.error(f"Raw response: {metadata_json}")
             return {"title": song_name, "error": "Failed to parse OpenAI response"}
     
@@ -268,33 +356,42 @@ class MusicMetadataGenerator:
             logger.debug(f"Got metadata for '{song_name}': {metadata}")
             return metadata
         except json.JSONDecodeError as e:
-            logger.error(f"Failed to parse JSON from Ollama response: {e}")
-            logger.error(f"Raw response: {response_text}")
-            # Try to extract JSON from the response if it contains other text
             try:
                 import re
                 json_match = re.search(r'\{.*\}', response_text, re.DOTALL)
                 if json_match:
                     metadata = json.loads(json_match.group())
-                    logger.debug(f"Extracted metadata for '{song_name}': {metadata}")
+                    logger.info(f"Successfully extracted JSON from Ollama response for '{song_name}' (bypassed markdown code fences)")
                     return metadata
-            except:
+            except Exception as extraction_err:
                 pass
+            logger.error(f"Failed to parse JSON from Ollama response for '{song_name}': {e}")
+            logger.error(f"Raw response: {response_text}")
             return {"title": song_name, "error": "Failed to parse Ollama response"}
     
     def update_audio_metadata(self, file_path, metadata):
         """Update the metadata tags of an audio file with the provided metadata."""
         try:
-            # Create output path (convert Path to string to avoid issues)
-            output_path = str(self.output_folder / file_path.name)
-            source_path = str(file_path)
+            # Recreate the input folder structure inside the output folder
+            try:
+                relative_path = file_path.relative_to(self.input_folder)
+            except ValueError:
+                relative_path = Path(file_path.name)
+                
+            output_path = self.output_folder / relative_path
+            
+            # Ensure any subdirectories are created
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            
+            output_path_str = str(output_path)
+            source_path_str = str(file_path)
             
             # Copy the file to the output directory
-            logger.info(f"Copying file to output folder: {output_path}")
-            shutil.copy2(source_path, output_path)
+            logger.info(f"Copying file to output folder: {output_path_str}")
+            shutil.copy2(source_path_str, output_path_str)
             
             # Load the audio file using mutagen
-            audiofile = MutagenFile(output_path)
+            audiofile = MutagenFile(output_path_str)
             
             # Check if the file was loaded properly
             if audiofile is None:
@@ -538,6 +635,11 @@ class MusicMetadataGenerator:
         audio_files = self.get_audio_files()
         if not audio_files:
             logger.warning("No audio files found to process.")
+            if self.gui_mode:
+                print(json.dumps({
+                    "type": "error",
+                    "message": "No audio files found to process."
+                }), flush=True)
             return
             
         logger.info(f"Starting to process {len(audio_files)} files...")
@@ -547,6 +649,16 @@ class MusicMetadataGenerator:
                 # Extract song name from filename
                 song_name = self.clean_filename(file_path.name)
                 logger.info(f"Processing ({i+1}/{len(audio_files)}): '{song_name}' [{file_path.suffix.upper()}]")
+                
+                if self.gui_mode:
+                    print(json.dumps({
+                        "type": "progress",
+                        "index": i + 1,
+                        "total": len(audio_files),
+                        "file": file_path.name,
+                        "song_name": song_name,
+                        "status": "processing"
+                    }), flush=True)
                 
                 # Get metadata from LLM
                 metadata = self.get_metadata_from_llm(song_name)
@@ -560,6 +672,16 @@ class MusicMetadataGenerator:
                 # Update processed count regardless of success/failure
                 self.stats["processed_files"] += 1
                 
+                if self.gui_mode:
+                    print(json.dumps({
+                        "type": "file_complete",
+                        "index": i + 1,
+                        "total": len(audio_files),
+                        "file": file_path.name,
+                        "success": success,
+                        "stats": self.stats
+                    }), flush=True)
+                
                 # Print batch status
                 if (i + 1) % self.batch_size == 0 or i == len(audio_files) - 1:
                     logger.info(f"Progress: {i+1}/{len(audio_files)} files processed.")
@@ -571,10 +693,24 @@ class MusicMetadataGenerator:
             except Exception as e:
                 logger.error(f"Error processing file '{file_path}': {str(e)}")
                 self.stats["errors"] += 1
+                if self.gui_mode:
+                    print(json.dumps({
+                        "type": "file_complete",
+                        "index": i + 1,
+                        "total": len(audio_files),
+                        "file": file_path.name,
+                        "success": False,
+                        "stats": self.stats
+                    }), flush=True)
                 continue
     
     def print_summary(self):
         """Print a summary of the processing results."""
+        if self.gui_mode:
+            print(json.dumps({
+                "type": "summary",
+                "stats": self.stats
+            }), flush=True)
         logger.info("\n" + "="*50)
         logger.info("PROCESSING SUMMARY")
         logger.info("="*50)
@@ -588,23 +724,48 @@ class MusicMetadataGenerator:
 
 def main():
     try:
-        print("Starting Music Metadata Generator (Multi-Format Support)")
-        print(f"Input folder: {INPUT_FOLDER}")
-        print(f"Output folder: {OUTPUT_FOLDER}")
-        print("Supported formats: MP3, FLAC, M4A, MP4, OGG, OPUS")
-        print(f"LLM Provider: {LLM_PROVIDER.upper()}")
+        import argparse
+        parser = argparse.ArgumentParser(description="Music Metadata Generator")
+        parser.add_argument("--config", type=str, help="Path to config JSON file")
+        parser.add_argument("--gui", action="store_true", help="Enable structured GUI output mode")
+        args = parser.parse_args()
         
-        if LLM_PROVIDER.lower() == "openai":
-            print(f"OpenAI Model: {OPENAI_MODEL}")
-        elif LLM_PROVIDER.lower() == "ollama":
-            print(f"Ollama Model: {OLLAMA_MODEL}")
-            print(f"Ollama URL: {OLLAMA_BASE_URL}")
+        config = {}
+        if args.config:
+            try:
+                with open(args.config, 'r') as f:
+                    config = json.load(f)
+            except Exception as config_err:
+                logger.error(f"Failed to load config file: {config_err}")
+                print(f"Error loading config file: {config_err}")
+                return 1
+                
+        if args.gui:
+            config["gui"] = True
+            
+        generator = MusicMetadataGenerator(config=config)
         
-        generator = MusicMetadataGenerator()
+        if not generator.gui_mode:
+            print("Starting Music Metadata Generator (Multi-Format Support)")
+            print(f"Input folder: {generator.input_folder}")
+            print(f"Output folder: {generator.output_folder}")
+            print("Supported formats: MP3, FLAC, M4A, MP4, OGG, OPUS")
+            print(f"LLM Provider: {generator.llm_provider.upper()}")
+            
+            if generator.llm_provider == "openai":
+                print(f"OpenAI Model: {generator.cfg.get('openai_model')}")
+            elif generator.llm_provider == "ollama":
+                print(f"Ollama Model: {generator.cfg.get('ollama_model')}")
+                print(f"Ollama URL: {generator.cfg.get('ollama_base_url')}")
+            elif generator.llm_provider == "lmstudio":
+                print(f"LM Studio Model: {generator.cfg.get('lmstudio_model')}")
+                print(f"LM Studio URL: {generator.cfg.get('lmstudio_base_url')}")
+        
         generator.process_files()
         generator.print_summary()
         
-        print("\nProcess completed! Check metadata_updater.log for details.")
+        if not generator.gui_mode:
+            print("\nProcess completed! Check metadata_updater.log for details.")
         
     except Exception as e:
         logger.error(f"Fatal error: {e}")
