@@ -53,16 +53,19 @@ LLM_PROVIDER = "ollama"                   # Options: "openai", "ollama", "lmstud
 
 # OpenAI Configuration (only used if LLM_PROVIDER = "openai")
 OPENAI_API_KEY = "YOUR_OPENAI_API_KEY_HERE"    # Your OpenAI API key
-OPENAI_MODEL = "gpt-4o"                        # OpenAI model to use (gpt-4o, gpt-4.1, etc.)
+# Default: GPT-5.6 Terra (balanced intelligence/cost). Any chat model on your account works.
+OPENAI_MODEL = "gpt-5.6-terra"
 
 # Ollama Configuration (only used if LLM_PROVIDER = "ollama")
 OLLAMA_BASE_URL = "http://localhost:11434"     # Ollama server URL (default: http://localhost:11434)
-OLLAMA_MODEL = "gemma3:4b"                     # Ollama model to use (gemma3:4b, llama3.2, etc.)
+# Default: Gemma 4 E4B (edge-friendly). Use any model from `ollama list` that fits your machine.
+OLLAMA_MODEL = "gemma4:e4b"
 
 # LM Studio Configuration (only used if LLM_PROVIDER = "lmstudio")
-# Use the model identifier shown in LM Studio's local server UI
+# Use the model identifier shown in LM Studio's local server UI / Hub
 LMSTUDIO_BASE_URL = "http://localhost:1234/v1" # LM Studio OpenAI-compatible API URL
-LMSTUDIO_MODEL = "local-model"                 # Replace with the model name loaded in LM Studio
+# Default matches a common Gemma 4 Hub id; change to whatever you have loaded.
+LMSTUDIO_MODEL = "google/gemma-4-e4b"
 
 # Processing settings
 BATCH_SIZE = 10                          # Number of files to process before showing progress

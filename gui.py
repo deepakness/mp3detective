@@ -21,11 +21,11 @@ DEFAULT_CONFIG = {
     "overwrite": True,
     "llm_provider": "ollama",
     "openai_api_key": "",
-    "openai_model": "gpt-4o",
+    "openai_model": "gpt-5.6-terra",
     "ollama_base_url": "http://localhost:11434",
-    "ollama_model": "gemma3:4b",
+    "ollama_model": "gemma4:e4b",
     "lmstudio_base_url": "http://localhost:1234/v1",
-    "lmstudio_model": "local-model",
+    "lmstudio_model": "google/gemma-4-e4b",
 }
 
 
