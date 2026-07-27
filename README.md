@@ -1,61 +1,68 @@
 # MP3Detective
 
-MP3Detective is a powerful tool that automatically updates audio file metadata using AI language models. It supports both OpenAI's GPT models and local LLM models via Ollama. The tool supports multiple audio formats and can identify song details and update metadata tags for any music genre and language.
+**Version 1.2.0**
 
-## ✨ Features
+MP3Detective is a tool that automatically updates audio file metadata using AI language models. It supports OpenAI GPT models, local models via Ollama, and local models via LM Studio. The tool supports multiple audio formats and can identify song details and update metadata tags for any music genre and language.
 
-- **🤖 Dual LLM Support**: Choose between OpenAI GPT models or local Ollama models
-- **🎵 Multi-format Support**: MP3, FLAC, M4A, MP4, OGG, OPUS
-- **🌍 Universal Music Knowledge**: Supports all genres and languages
-- **🔄 Batch Processing**: Process multiple files with progress tracking
-- **🛡️ Privacy Options**: Use local models to keep data private
-- **💰 Cost Control**: Avoid API costs with local LLM inference
-- **📝 Smart Metadata**: Automatically identifies title, artist, album, year, composer, genre, language
-- **🔒 Safe Processing**: Preserves original files by creating copies
-- **📊 Detailed Logging**: Comprehensive logs for troubleshooting
+You can run it from the command line or with a desktop GUI.
 
-## 📋 Prerequisites
+## Features
 
-### Basic Requirements
+- **Three LLM providers**: OpenAI (cloud), Ollama (local), or LM Studio (local OpenAI-compatible API)
+- **Desktop GUI**: Configure folders and providers, run batches, and cancel mid-run
+- **Multi-format support**: MP3, FLAC, M4A, MP4, OGG, OPUS
+- **Subfolder-aware**: Recursively finds audio files and preserves relative folder structure in the output
+- **Batch processing**: Progress tracking, rate limiting, and detailed logging
+- **Privacy options**: Use Ollama or LM Studio to keep data on your machine
+- **Safe processing**: Copies files to the output folder before writing tags (originals stay untouched)
+
+## Prerequisites
+
+### Basic requirements
+
 - **Python 3.8 or higher**
-- **Git** (for cloning the repository)
-- **8GB RAM minimum** (16GB+ recommended for larger models)
+- **Git** (for cloning)
+- **8GB RAM minimum** (16GB+ recommended for larger local models)
+- **tkinter** (usually included with Python; required only for the GUI)
 
-### LLM Provider Options
+### LLM provider options
 
-**Choose ONE of the following:**
+Choose **one**:
 
-#### Option A: OpenAI (Cloud-based) ☁️
-- **OpenAI API key** ([Get one here](https://platform.openai.com/api-keys))
-- **Internet connection** required
-- **Pay-per-use** pricing model
+#### Option A: OpenAI (cloud)
 
-#### Option B: Ollama (Local LLM) 🏠
+- OpenAI API key ([get one here](https://platform.openai.com/api-keys))
+- Internet connection required
+- Pay-per-use pricing
 
-**System Requirements for Ollama:**
+#### Option B: Ollama (local)
 
-| Component | Minimum | Recommended | Notes |
-|-----------|---------|-------------|-------|
-| **RAM** | 8GB | 16GB+ | More RAM = larger models |
-| **Storage** | 10GB | 25GB+ | Models range from 2GB-40GB+ |
-| **CPU** | Any modern CPU | Intel 11th Gen+ / AMD Zen4+ / Apple M-series | AVX512 support helps |
-| **GPU** | None (CPU only) | NVIDIA GTX 1060+ (8GB+ VRAM) | Dramatically improves speed |
-| **OS** | Windows 10+, macOS 11+, Linux | Latest versions | Better compatibility |
+| Component | Minimum | Recommended |
+|-----------|---------|-------------|
+| **RAM** | 8GB | 16GB+ |
+| **Storage** | 10GB | 25GB+ |
+| **GPU** | None | NVIDIA / Apple Silicon helps a lot |
 
-**Model Size vs RAM Requirements:**
-- **Small models (4B params)**: 8GB+ RAM → gemma3:4b
-- **Medium models (7-8B params)**: 12-16GB+ RAM → mistral:7b, llama3.1:8b
-- **Large models (12B params)**: 16GB+ RAM → gemma3:12b
+Example models:
 
-## 🚀 Quick Start
+- Small (4B): `gemma3:4b` — ~8GB RAM
+- Medium (7–8B): `mistral:7b`, `llama3.1:8b` — ~12–16GB RAM
+- Large (12B): `gemma3:12b` — ~16GB+ RAM
 
-### Step 1: Clone and Setup
+#### Option C: LM Studio (local)
+
+- Install [LM Studio](https://lmstudio.ai/)
+- Download a model and start the **local server** (OpenAI-compatible API, default `http://localhost:1234`)
+- Set `LMSTUDIO_MODEL` (or the GUI model field) to the model identifier shown in LM Studio
+
+## Quick start
+
+### 1. Clone and setup
+
 ```bash
-# Clone the repository
 git clone https://github.com/deepakness/mp3detective.git
 cd mp3detective
 
-# Create and activate virtual environment
 python -m venv venv
 
 # On Windows
@@ -64,284 +71,263 @@ venv\Scripts\activate
 # On macOS/Linux
 source venv/bin/activate
 
-# Install dependencies
 pip install -r requirements.txt
 ```
 
-### Step 2A: OpenAI Setup (Cloud)
-```bash
-# Edit app.py and configure:
+### 2A. OpenAI setup
+
+Edit `app.py`:
+
+```python
 LLM_PROVIDER = "openai"
 OPENAI_API_KEY = "your-actual-api-key-here"
 OPENAI_MODEL = "gpt-4o"  # or gpt-4o-mini, gpt-3.5-turbo
 ```
 
-### Step 2B: Ollama Setup (Local)
+### 2B. Ollama setup
 
-#### Install Ollama
-**Windows:**
+Install Ollama from [https://ollama.ai](https://ollama.ai), then:
+
 ```bash
-# Download from https://ollama.ai
-# Or use package managers:
-winget install Ollama.Ollama
-# OR
-choco install ollama
-```
-
-**macOS:**
-```bash
-# Download from https://ollama.ai
-# Or use Homebrew:
-brew install ollama
-```
-
-**Linux:**
-```bash
-curl -fsSL https://ollama.ai/install.sh | sh
-```
-
-#### Download a Model
-```bash
-# Start with a recommended model (choose one):
-
-# Best performance - Most capable model
-ollama pull gemma3:12b       # 8GB model, requires ~16GB RAM
-
-# Good balance - Recommended for most users
-ollama pull gemma3:4b        # 3.5GB model, requires ~8GB RAM
-
-# Excellent general purpose - Meta's latest
-ollama pull llama3.1:8b      # 5GB model, requires ~12GB RAM
-
-# Fast and efficient - Great for beginners
-ollama pull mistral:7b       # 5GB model, requires ~12GB RAM
-
-# Check downloaded models
+# Pull a model
+ollama pull gemma3:4b
 ollama list
 ```
 
-#### Configure MP3Detective for Ollama
-```bash
-# Edit app.py and configure:
+Edit `app.py` (defaults already target Ollama):
+
+```python
 LLM_PROVIDER = "ollama"
-OLLAMA_BASE_URL = "http://localhost:11434"  # Default Ollama URL
-OLLAMA_MODEL = "gemma3:4b"                  # Use the model you downloaded
+OLLAMA_BASE_URL = "http://localhost:11434"
+OLLAMA_MODEL = "gemma3:4b"
 ```
 
-### Step 3: Process Your Audio Files
-```bash
-# Place audio files in the input/ directory
-# Supported formats: MP3, FLAC, M4A, MP4, OGG, OPUS
+### 2C. LM Studio setup
 
-# Run the application
+1. Open LM Studio, load a model, and start the local server.
+2. Edit `app.py`:
+
+```python
+LLM_PROVIDER = "lmstudio"
+LMSTUDIO_BASE_URL = "http://localhost:1234/v1"
+LMSTUDIO_MODEL = "local-model"  # use the exact name shown in LM Studio
+```
+
+### 3. Process audio files (CLI)
+
+```bash
+# Place audio files in the input/ directory (subfolders are supported)
 python app.py
 ```
 
-## ⚙️ Configuration Options
+Processed files appear under `output/`, preserving any subfolder structure.
 
-Edit the configuration section in `app.py`:
+### 4. Desktop GUI (optional)
 
-### LLM Provider Settings
+```bash
+python gui.py
+```
+
+In the GUI:
+
+1. Open the **Configuration** tab
+2. Set input/output folders and choose a provider (Ollama, LM Studio, or OpenAI)
+3. Click **Save Configuration** (optional — Start also applies the current form values)
+4. On **Processing**, click **Start Processing**
+5. Use **Stop** to cancel between files
+
+GUI settings are stored at `~/.mp3detective_config.json` with restricted permissions (`0600`). OpenAI API keys saved there are stored in plain text on disk — treat that file as sensitive.
+
+## CLI options
+
+```bash
+python app.py                  # use defaults from app.py configuration section
+python app.py --config cfg.json
+python app.py --version
+```
+
+Example config JSON:
+
+```json
+{
+  "input_folder": "/path/to/music",
+  "output_folder": "/path/to/tagged",
+  "llm_provider": "ollama",
+  "ollama_base_url": "http://localhost:11434",
+  "ollama_model": "gemma3:4b",
+  "overwrite": true,
+  "rate_limit_delay": 1.0,
+  "batch_size": 10
+}
+```
+
+## Configuration (app.py)
+
 ```python
-# Choose your LLM provider
-LLM_PROVIDER = "openai"  # Options: "openai", "ollama"
+# Provider: "openai" | "ollama" | "lmstudio"
+LLM_PROVIDER = "ollama"
 
-# OpenAI Configuration (only if using OpenAI)
+# OpenAI
 OPENAI_API_KEY = "your-api-key-here"
-OPENAI_MODEL = "gpt-4o"  # gpt-4o, gpt-4o-mini, gpt-3.5-turbo
+OPENAI_MODEL = "gpt-4o"
 
-# Ollama Configuration (only if using Ollama)
+# Ollama
 OLLAMA_BASE_URL = "http://localhost:11434"
-OLLAMA_MODEL = "gemma3:4b"  # gemma3:12b, gemma3:4b, llama3.1:8b, mistral:7b
+OLLAMA_MODEL = "gemma3:4b"
+
+# LM Studio (OpenAI-compatible local API)
+LMSTUDIO_BASE_URL = "http://localhost:1234/v1"
+LMSTUDIO_MODEL = "local-model"
+
+# Paths and processing
+INPUT_FOLDER = "input"
+OUTPUT_FOLDER = "output"
+BATCH_SIZE = 10
+RATE_LIMIT_DELAY = 1.0
+OVERWRITE = True
 ```
 
-### Processing Settings
-```python
-INPUT_FOLDER = "input"      # Source audio files directory
-OUTPUT_FOLDER = "output"    # Processed files directory
-BATCH_SIZE = 10            # Progress update frequency
-RATE_LIMIT_DELAY = 1.0     # Delay between API calls (seconds)
-OVERWRITE = True           # Overwrite existing metadata
-```
+## Model recommendations
 
-## 🎯 Model Recommendations
+### OpenAI
 
-### OpenAI Models
-| Model | Best For | Speed | Quality | Cost |
-|-------|----------|-------|---------|------|
-| `gpt-4o` | Best overall quality | Medium | ⭐⭐⭐⭐⭐ | $$$ |
-| `gpt-4o-mini` | Balanced performance | Fast | ⭐⭐⭐⭐ | $$ |
-| `gpt-3.5-turbo` | Speed and economy | Very Fast | ⭐⭐⭐ | $ |
+| Model | Best for | Quality | Cost |
+|-------|----------|---------|------|
+| `gpt-4o` | Best overall | Excellent | $$$ |
+| `gpt-4o-mini` | Balance | Very good | $$ |
+| `gpt-3.5-turbo` | Speed / budget | Good | $ |
 
-### Ollama Models
-| Model | Size | RAM Needed | Best For | Performance |
-|-------|------|------------|----------|-------------|
-| `gemma3:12b` | ~8GB | 16GB+ | Best quality & accuracy | ⭐⭐⭐⭐⭐ |
-| `gemma3:4b` | ~3.5GB | 8GB+ | Balanced performance | ⭐⭐⭐⭐ |
-| `llama3.1:8b` | ~5GB | 12GB+ | General purpose excellence | ⭐⭐⭐⭐⭐ |
-| `mistral:7b` | ~5GB | 12GB+ | Fast & efficient | ⭐⭐⭐⭐ |
+### Ollama
 
-## 📁 Directory Structure
+| Model | Size | RAM | Notes |
+|-------|------|-----|-------|
+| `gemma3:12b` | ~8GB | 16GB+ | Best local quality |
+| `gemma3:4b` | ~3.5GB | 8GB+ | Good default |
+| `llama3.1:8b` | ~5GB | 12GB+ | Strong general model |
+| `mistral:7b` | ~5GB | 12GB+ | Fast and efficient |
+
+### LM Studio
+
+Use whatever model you load in LM Studio. Match `LMSTUDIO_MODEL` to the identifier in the LM Studio server UI. Quality and speed depend entirely on that model and your hardware.
+
+## Directory structure
 
 ```
 mp3detective/
-├── .gitignore         # Git ignore rules
-├── app.py             # Main application file
+├── app.py             # CLI + core metadata engine
+├── gui.py             # Desktop GUI
 ├── requirements.txt   # Python dependencies
-├── README.md          # This documentation
-├── input/             # Place your audio files here
-└── output/            # Updated files will appear here
+├── VERSION            # Package version (1.2.0)
+├── README.md
+├── LICENSE
+├── input/             # Place source audio here (CLI default)
+└── output/            # Tagged copies appear here (CLI default)
 ```
 
-## 📖 Usage Guide
+## Usage notes
 
-1. **Prepare Audio Files**: Place your audio files (MP3, FLAC, M4A, MP4, OGG, OPUS) in the `input/` folder
+1. **Filenames matter**: The model infers tags from the cleaned filename. Clear names (title / artist) work best.
+2. **Originals are preserved**: Files are copied into `output/` (with relative subpaths) before tags are written.
+3. **Logs**: See `metadata_updater.log` for detailed processing history.
+4. **Overwrite**: When `OVERWRITE` is `False`, files that already have title/artist tags are skipped.
 
-2. **Configure LLM Provider**: Choose between OpenAI or Ollama in `app.py`
+## Troubleshooting
 
-3. **Run the Application**:
-   ```bash
-   python app.py
-   ```
+### Installation
 
-4. **Monitor Progress**: Watch the console for processing updates
-
-5. **Review Results**: 
-   - Check `output/` folder for processed files
-   - Review `metadata_updater.log` for detailed information
-
-## 🔧 Troubleshooting
-
-### Common Issues
-
-#### 1. Installation Problems
 ```bash
-# If you get module errors:
 pip install -r requirements.txt
-
-# If you're in wrong directory:
-cd mp3detective
-
-# If Python environment issues:
-python -m venv venv
-source venv/bin/activate  # or venv\Scripts\activate on Windows
+python -m venv venv && source venv/bin/activate  # or venv\Scripts\activate on Windows
 ```
 
-#### 2. OpenAI Issues
-- **Invalid API Key**: Verify your key at [OpenAI Dashboard](https://platform.openai.com/api-keys)
-- **Insufficient Credits**: Check your [OpenAI billing](https://platform.openai.com/account/billing)
-- **Network Issues**: Ensure stable internet connection
-- **Rate Limits**: Increase `RATE_LIMIT_DELAY` in configuration
+If the GUI fails to start with a tkinter error, install your OS package for Tk (e.g. `python-tk` on some Linux distros).
 
-#### 3. Ollama Issues
+### OpenAI
 
-**Installation Problems:**
+- Invalid API key → check [OpenAI API keys](https://platform.openai.com/api-keys)
+- Rate limits → increase `RATE_LIMIT_DELAY`
+- Billing → check [OpenAI billing](https://platform.openai.com/account/billing)
+
+### Ollama
+
 ```bash
-# Check if Ollama is running
 ollama serve
-
-# Verify installation
-ollama --version
-
-# List available models
 ollama list
-```
-
-**Model Download Issues:**
-```bash
-# Download specific model
-ollama pull gemma3:4b
-
-# Check download status
-ollama list
-
-# Remove and re-download if corrupted
-ollama rm gemma3:4b
 ollama pull gemma3:4b
 ```
 
-**Connection Issues:**
-- **Server not running**: Start Ollama with `ollama serve`
-- **Wrong URL**: Verify `OLLAMA_BASE_URL` matches your Ollama server
-- **Model not found**: Ensure model name matches exactly (case-sensitive)
-- **Memory issues**: Close other applications to free up RAM
+- Connection errors → ensure Ollama is running and `OLLAMA_BASE_URL` is correct
+- Model not found → model name is case-sensitive; must match `ollama list`
 
-#### 4. Audio File Issues
-- **Unsupported format**: Convert to MP3, FLAC, M4A, MP4, OGG, or OPUS
-- **Corrupted files**: Try with different audio files
-- **Permission errors**: Ensure write permissions for `output/` directory
+### LM Studio
 
-## 🔒 Privacy & Security
+- Start the local server in LM Studio before running MP3Detective
+- Default API base is `http://localhost:1234/v1` (note the `/v1` suffix)
+- Model identifier must match the name LM Studio exposes on `/v1/models`
 
-### Data Privacy
-- **OpenAI**: Data sent to OpenAI servers (subject to their privacy policy)
-- **Ollama**: All processing stays on your local machine (completely private)
+### Audio files
 
-### Security Best Practices
-- Never commit API keys to version control
-- Keep your OpenAI API key secure and rotate regularly
-- Use environment variables for sensitive configuration
-- Backup your original audio files before processing
+- Supported: MP3, FLAC, M4A, MP4, OGG, OPUS
+- Ensure write permission for the output directory
 
-## 💡 Best Practices
+## Privacy and security
 
-### File Organization
-- Keep original files backed up separately
-- Use descriptive filenames for better AI recognition
-- Process files in small batches initially to test configuration
+- **OpenAI**: Filenames (and the metadata prompt) are sent to OpenAI
+- **Ollama / LM Studio**: Processing stays on your machine
+- Never commit API keys to git
+- GUI config at `~/.mp3detective_config.json` may contain an OpenAI key; file mode is set to `0600`
 
-### Model Selection
-- **For accuracy**: Use OpenAI GPT-4o or gemma3:12b/llama3.1:8b
-- **For speed**: Use OpenAI GPT-3.5-turbo or gemma3:4b/mistral:7b
-- **For privacy**: Always use Ollama models
-- **For cost**: Use Ollama models or OpenAI GPT-3.5-turbo
+## Changelog
 
-### Performance Optimization
-- Close unnecessary applications when using Ollama
-- Use GPU acceleration if available
-- Adjust `RATE_LIMIT_DELAY` based on your setup
-- Process files during off-peak hours for better performance
+### 1.2.0
 
-## 🤝 Contributing
+- Desktop GUI (`gui.py`) with live progress, cancel, and saved settings
+- LM Studio provider (OpenAI-compatible local API)
+- Optional JSON `--config` for the CLI
+- Output preserves input subfolder structure
+- Shared processing path for CLI and GUI (callbacks + stop event)
+- Safer config defaults (CLI default provider remains Ollama)
+
+### 1.1
+
+- Dual LLM support (OpenAI + Ollama)
+- Multi-format audio support
+
+### 1.0
+
+- Initial release
+
+## Contributing
 
 1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
+2. Create a feature branch (`git checkout -b feature/AmazingFeature`)
+3. Commit your changes
+4. Push and open a Pull Request
 
-## 📄 License
+## License
 
 This project is licensed under the MIT License.
 
-## 🙏 Acknowledgments
+## Acknowledgments
 
-- **OpenAI** for providing powerful GPT models via API
-- **Ollama** for making local LLM inference accessible
-- **Mutagen** for comprehensive audio metadata manipulation
-- **tqdm** for beautiful progress bars
-- **requests** for reliable HTTP communication
+- OpenAI for GPT APIs
+- Ollama for local LLM inference
+- LM Studio for local OpenAI-compatible serving
+- Mutagen for audio metadata
+- tqdm and requests
 
-## 📞 Support
+## Support
 
-If you encounter any issues or have questions:
+1. Check [Issues](https://github.com/deepakness/mp3detective/issues)
+2. Open a new issue with logs from `metadata_updater.log`
+3. Include OS, Python version, and LLM provider
 
-1. Check the [Issues](https://github.com/deepakness/mp3detective/issues) page
-2. Create a new issue if your problem isn't already reported
-3. Include relevant logs from `metadata_updater.log`
-4. Specify your OS, Python version, and LLM provider
-
-## 🎯 Real-world Accuracy
+## Real-world accuracy
 
 Based on testing with diverse music collections:
 
-- **Overall accuracy**: ~95% for mainstream music
-- **Genre variations**: Pop/Rock (98%) > Classical (92%) > Experimental (85%)
-- **Language support**: Excellent for major languages, good for regional languages
-- **Era coverage**: Recent music (98%) > Vintage music (90%) > Obscure tracks (80%)
+- Overall accuracy: ~95% for mainstream music
+- Genre variation: Pop/Rock higher than experimental
+- Always verify metadata for critical collections
 
-**Note**: Accuracy depends on the LLM model used and the clarity of filenames. Always verify metadata for critical collections.
-
----
-
-**🎵 Happy metadata organizing! 🎵**
+Accuracy depends on the model and how clear the filenames are.

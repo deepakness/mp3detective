@@ -17,16 +17,27 @@ from mutagen.oggopus import OggOpus
 from openai import OpenAI
 from tqdm import tqdm
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-    handlers=[
-        logging.FileHandler("metadata_updater.log"),
-        logging.StreamHandler()
-    ]
-)
 logger = logging.getLogger(__name__)
+
+__version__ = "1.2.0"
+
+LOG_FORMAT = '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+
+
+def configure_logging(log_file="metadata_updater.log", console=True):
+    """Configure root logging once. Safe to call from CLI or GUI imports."""
+    root = logging.getLogger()
+    if root.handlers:
+        return
+    root.setLevel(logging.INFO)
+    formatter = logging.Formatter(LOG_FORMAT)
+    file_handler = logging.FileHandler(log_file)
+    file_handler.setFormatter(formatter)
+    root.addHandler(file_handler)
+    if console:
+        stream_handler = logging.StreamHandler()
+        stream_handler.setFormatter(formatter)
+        root.addHandler(stream_handler)
 
 # ==========================================
 # HARDCODED CONFIGURATION
@@ -38,7 +49,7 @@ OUTPUT_FOLDER = "output"                  # Folder where processed files will be
 
 # LLM Provider Configuration
 # Choose between "openai", "ollama", or "lmstudio"
-LLM_PROVIDER = "lmstudio"                   # Options: "openai", "ollama", "lmstudio"
+LLM_PROVIDER = "ollama"                   # Options: "openai", "ollama", "lmstudio"
 
 # OpenAI Configuration (only used if LLM_PROVIDER = "openai")
 OPENAI_API_KEY = "YOUR_OPENAI_API_KEY_HERE"    # Your OpenAI API key
@@ -49,8 +60,9 @@ OLLAMA_BASE_URL = "http://localhost:11434"     # Ollama server URL (default: htt
 OLLAMA_MODEL = "gemma3:4b"                     # Ollama model to use (gemma3:4b, llama3.2, etc.)
 
 # LM Studio Configuration (only used if LLM_PROVIDER = "lmstudio")
-LMSTUDIO_BASE_URL = "http://127.0.0.1:1234/v1" # LM Studio server URL (default: http://localhost:1234/v1)
-LMSTUDIO_MODEL = "google/gemma-4-26b-a4b-qat"    # Model identifier or name in LM Studio
+# Use the model identifier shown in LM Studio's local server UI
+LMSTUDIO_BASE_URL = "http://localhost:1234/v1" # LM Studio OpenAI-compatible API URL
+LMSTUDIO_MODEL = "local-model"                 # Replace with the model name loaded in LM Studio
 
 # Processing settings
 BATCH_SIZE = 10                          # Number of files to process before showing progress
@@ -76,22 +88,25 @@ class MusicMetadataGenerator:
             "ollama_model": OLLAMA_MODEL,
             "lmstudio_base_url": LMSTUDIO_BASE_URL,
             "lmstudio_model": LMSTUDIO_MODEL,
-            "gui": False
         }
         
         if config:
-            cfg.update(config)
+            # Ignore unknown keys (e.g. legacy "gui") and only apply known settings
+            for key in list(cfg.keys()):
+                if key in config and config[key] is not None:
+                    cfg[key] = config[key]
             
         self.cfg = cfg
-        self.input_folder = Path(cfg["input_folder"])
-        self.output_folder = Path(cfg["output_folder"])
+        self.input_folder = Path(cfg["input_folder"]).expanduser()
+        self.output_folder = Path(cfg["output_folder"]).expanduser()
         self.batch_size = int(cfg["batch_size"])
         self.rate_limit_delay = float(cfg["rate_limit_delay"])
         self.overwrite = bool(cfg["overwrite"])
-        self.llm_provider = str(cfg["llm_provider"]).lower()
-        self.gui_mode = bool(cfg.get("gui", False))
+        self.llm_provider = str(cfg["llm_provider"]).lower().strip()
         
         # Ensure folders exist
+        if not str(cfg["input_folder"]).strip():
+            raise FileNotFoundError("Input folder is not configured")
         if not self.input_folder.exists():
             raise FileNotFoundError(f"Input folder not found: {self.input_folder}")
         
@@ -630,87 +645,124 @@ class MusicMetadataGenerator:
             logger.error(f"Error updating Opus tags: {e}")
             return False
 
-    def process_files(self):
-        """Process all audio files in the input folder."""
+    def _interruptible_sleep(self, delay, stop_event=None):
+        """Sleep for delay seconds, returning early if stop_event is set."""
+        if delay <= 0:
+            return False
+        if stop_event is None:
+            time.sleep(delay)
+            return False
+        steps = max(1, int(delay * 10))
+        slice_len = delay / steps
+        for _ in range(steps):
+            if stop_event.is_set():
+                return True
+            time.sleep(slice_len)
+        return stop_event.is_set()
+
+    def process_files(self, progress_callback=None, stop_event=None):
+        """
+        Process all audio files in the input folder.
+
+        Args:
+            progress_callback: Optional callable receiving progress event dicts
+                (used by the GUI). Events: start, file_start, file_complete,
+                complete, cancelled, error.
+            stop_event: Optional threading.Event; when set, processing stops
+                between files / during rate-limit delays.
+        """
         audio_files = self.get_audio_files()
         if not audio_files:
             logger.warning("No audio files found to process.")
-            if self.gui_mode:
-                print(json.dumps({
+            if progress_callback:
+                progress_callback({
                     "type": "error",
                     "message": "No audio files found to process."
-                }), flush=True)
+                })
             return
-            
+
         logger.info(f"Starting to process {len(audio_files)} files...")
-        
-        for i, file_path in enumerate(tqdm(audio_files, desc="Processing audio files")):
+        if progress_callback:
+            progress_callback({"type": "start", "total": len(audio_files)})
+
+        file_iter = audio_files
+        if progress_callback is None:
+            file_iter = tqdm(audio_files, desc="Processing audio files")
+
+        for i, file_path in enumerate(file_iter):
+            if stop_event is not None and stop_event.is_set():
+                if progress_callback:
+                    progress_callback({"type": "cancelled"})
+                return
+
             try:
-                # Extract song name from filename
                 song_name = self.clean_filename(file_path.name)
-                logger.info(f"Processing ({i+1}/{len(audio_files)}): '{song_name}' [{file_path.suffix.upper()}]")
-                
-                if self.gui_mode:
-                    print(json.dumps({
-                        "type": "progress",
+                logger.info(
+                    f"Processing ({i+1}/{len(audio_files)}): "
+                    f"'{song_name}' [{file_path.suffix.upper()}]"
+                )
+
+                if progress_callback:
+                    progress_callback({
+                        "type": "file_start",
                         "index": i + 1,
                         "total": len(audio_files),
                         "file": file_path.name,
                         "song_name": song_name,
-                        "status": "processing"
-                    }), flush=True)
-                
-                # Get metadata from LLM
+                    })
+
                 metadata = self.get_metadata_from_llm(song_name)
-                
-                # Update audio file with metadata
+
+                if stop_event is not None and stop_event.is_set():
+                    if progress_callback:
+                        progress_callback({"type": "cancelled"})
+                    return
+
                 success = self.update_audio_metadata(file_path, metadata)
-                
+
                 if not success and "error" in metadata:
                     logger.error(f"Failed to update metadata: {metadata.get('error')}")
-                
-                # Update processed count regardless of success/failure
+
                 self.stats["processed_files"] += 1
-                
-                if self.gui_mode:
-                    print(json.dumps({
+
+                if progress_callback:
+                    progress_callback({
                         "type": "file_complete",
                         "index": i + 1,
                         "total": len(audio_files),
                         "file": file_path.name,
                         "success": success,
-                        "stats": self.stats
-                    }), flush=True)
-                
-                # Print batch status
+                        "stats": self.stats.copy(),
+                    })
+
                 if (i + 1) % self.batch_size == 0 or i == len(audio_files) - 1:
                     logger.info(f"Progress: {i+1}/{len(audio_files)} files processed.")
-                    
-                # Delay to avoid rate limiting
-                if i < len(audio_files) - 1:  # No need to delay after the last file
-                    time.sleep(self.rate_limit_delay)
-                    
+
+                if i < len(audio_files) - 1:
+                    if self._interruptible_sleep(self.rate_limit_delay, stop_event):
+                        if progress_callback:
+                            progress_callback({"type": "cancelled"})
+                        return
+
             except Exception as e:
                 logger.error(f"Error processing file '{file_path}': {str(e)}")
                 self.stats["errors"] += 1
-                if self.gui_mode:
-                    print(json.dumps({
+                if progress_callback:
+                    progress_callback({
                         "type": "file_complete",
                         "index": i + 1,
                         "total": len(audio_files),
                         "file": file_path.name,
                         "success": False,
-                        "stats": self.stats
-                    }), flush=True)
+                        "stats": self.stats.copy(),
+                    })
                 continue
-    
+
+        if progress_callback:
+            progress_callback({"type": "complete", "stats": self.stats.copy()})
+
     def print_summary(self):
         """Print a summary of the processing results."""
-        if self.gui_mode:
-            print(json.dumps({
-                "type": "summary",
-                "stats": self.stats
-            }), flush=True)
         logger.info("\n" + "="*50)
         logger.info("PROCESSING SUMMARY")
         logger.info("="*50)
@@ -723,13 +775,18 @@ class MusicMetadataGenerator:
 
 
 def main():
+    configure_logging(console=True)
     try:
         import argparse
-        parser = argparse.ArgumentParser(description="Music Metadata Generator")
+        parser = argparse.ArgumentParser(
+            description=f"MP3Detective v{__version__} — Music Metadata Generator"
+        )
         parser.add_argument("--config", type=str, help="Path to config JSON file")
-        parser.add_argument("--gui", action="store_true", help="Enable structured GUI output mode")
+        parser.add_argument(
+            "--version", action="version", version=f"MP3Detective {__version__}"
+        )
         args = parser.parse_args()
-        
+
         config = {}
         if args.config:
             try:
@@ -739,39 +796,34 @@ def main():
                 logger.error(f"Failed to load config file: {config_err}")
                 print(f"Error loading config file: {config_err}")
                 return 1
-                
-        if args.gui:
-            config["gui"] = True
-            
+
         generator = MusicMetadataGenerator(config=config)
-        
-        if not generator.gui_mode:
-            print("Starting Music Metadata Generator (Multi-Format Support)")
-            print(f"Input folder: {generator.input_folder}")
-            print(f"Output folder: {generator.output_folder}")
-            print("Supported formats: MP3, FLAC, M4A, MP4, OGG, OPUS")
-            print(f"LLM Provider: {generator.llm_provider.upper()}")
-            
-            if generator.llm_provider == "openai":
-                print(f"OpenAI Model: {generator.cfg.get('openai_model')}")
-            elif generator.llm_provider == "ollama":
-                print(f"Ollama Model: {generator.cfg.get('ollama_model')}")
-                print(f"Ollama URL: {generator.cfg.get('ollama_base_url')}")
-            elif generator.llm_provider == "lmstudio":
-                print(f"LM Studio Model: {generator.cfg.get('lmstudio_model')}")
-                print(f"LM Studio URL: {generator.cfg.get('lmstudio_base_url')}")
-        
+
+        print(f"Starting Music Metadata Generator v{__version__} (Multi-Format Support)")
+        print(f"Input folder: {generator.input_folder}")
+        print(f"Output folder: {generator.output_folder}")
+        print("Supported formats: MP3, FLAC, M4A, MP4, OGG, OPUS")
+        print(f"LLM Provider: {generator.llm_provider.upper()}")
+
+        if generator.llm_provider == "openai":
+            print(f"OpenAI Model: {generator.cfg.get('openai_model')}")
+        elif generator.llm_provider == "ollama":
+            print(f"Ollama Model: {generator.cfg.get('ollama_model')}")
+            print(f"Ollama URL: {generator.cfg.get('ollama_base_url')}")
+        elif generator.llm_provider == "lmstudio":
+            print(f"LM Studio Model: {generator.cfg.get('lmstudio_model')}")
+            print(f"LM Studio URL: {generator.cfg.get('lmstudio_base_url')}")
+
         generator.process_files()
         generator.print_summary()
-        
-        if not generator.gui_mode:
-            print("\nProcess completed! Check metadata_updater.log for details.")
-        
+
+        print("\nProcess completed! Check metadata_updater.log for details.")
+
     except Exception as e:
         logger.error(f"Fatal error: {e}")
         print(f"Fatal error occurred: {e}")
         return 1
-        
+
     return 0
 
 
